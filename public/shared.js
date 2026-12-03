@@ -257,6 +257,25 @@ function formatTime(t) {
   return m ? `${h}:${String(m).padStart(2, '0')} ${suffix}` : `${h} ${suffix}`;
 }
 
+// "today", "tomorrow" or a weekday, for telling people when things lock
+function formatDay(t) {
+  const d = new Date(t);
+  const today = new Date();
+  const startOf = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((startOf(d) - startOf(today)) / 86400000);
+  if (diff === 0) return 'today';
+  if (diff === 1) return 'tomorrow';
+  return d.toLocaleDateString('en-CA', { weekday: 'long' });
+}
+
+function formatEvery(ms) {
+  const m = Math.round(ms / 60000);
+  if (m === 1) return 'every minute';
+  if (m === 60) return 'every hour';
+  if (m % 60 === 0) return `every ${m / 60} hours`;
+  return `every ${m} minutes`;
+}
+
 function toast(msg) {
   let el = document.querySelector('.toast');
   if (!el) {

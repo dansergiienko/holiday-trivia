@@ -31,7 +31,10 @@ if (process.env.EVENT_START) {
   const every = (Number(process.env.TEST_DROP_MINUTES) || 10) * 60000;
   schedule = { start: Date.now() - 2 * every, every, test: true };
 }
-schedule.end = schedule.start + DROPS * schedule.every;
+// Answers stay open for a while after the last pair drops (24 hours by default).
+const CLOSE_AFTER_LAST_MINUTES = Number(process.env.CLOSE_AFTER_LAST_MINUTES) || 24 * 60;
+schedule.lastDrop = schedule.start + (DROPS - 1) * schedule.every;
+schedule.end = schedule.lastDrop + CLOSE_AFTER_LAST_MINUTES * 60000;
 
 function unlockAt(q) {
   const index = QUESTIONS.findIndex((x) => x.id === q.id);
@@ -165,6 +168,7 @@ app.get('/api/config', (req, res) => {
     serverNow: Date.now(),
     start: schedule.start,
     end: schedule.end,
+    lastDrop: schedule.lastDrop,
     every: schedule.every,
     total: QUESTIONS.length,
     test: schedule.test,
@@ -324,6 +328,59 @@ function broadcastSoon() {
 const untilEnd = schedule.end - Date.now();
 if (untilEnd > 0 && untilEnd < 2 ** 31 - 1) setTimeout(broadcastSoon, untilEnd + 500);
 
+// ---------- demo players ----------
+// With DEMO_BOTS=1 the server adds made-up players who answer questions as
+// they drop, so the leaderboard moves during a demo. Their employee numbers
+// start with "demo" so they can never clash with real ones. Never turn this
+// on for the real game.
+
+const BOTS = [
+  ['Blackjack Frost', 0.85], ['Slot Claus', 0.8], ['Jingle Jackpot', 0.75],
+  ['Mistletoe Max', 0.7], ['Tinsel Tina', 0.7], ['Rockin Robin', 0.65],
+  ['Dasher Dee', 0.6], ['Snowday Sam', 0.6], ['Comet Carla', 0.55],
+  ['Frosty Fives', 0.55], ['Holly Jolly', 0.5], ['Eggnog Ed', 0.45],
+  ['Cocoa Kai', 0.45], ['Gingersnap Gus', 0.4],
+];
+
+if (process.env.DEMO_BOTS === '1') {
+  const bots = BOTS.map(([nickname, skill], i) => {
+    const employeeNo = `demo${String(i + 1).padStart(2, '0')}`;
+    let p = sql.playerByEmployee.get(employeeNo);
+    if (!p) {
+      sql.insertPlayer.run(employeeNo, nickname, nicknameKey(nickname), hash(crypto.randomBytes(16).toString('hex')), Date.now());
+      p = sql.playerByEmployee.get(employeeNo);
+    }
+    return { id: p.id, skill };
+  });
+
+  const TICK_MS = (Number(process.env.DEMO_BOT_TICK_SECONDS) || 20) * 1000;
+  setInterval(() => {
+    const now = Date.now();
+    if (isClosed(now)) return;
+    const open = QUESTIONS.filter((q) => isUnlocked(q, now));
+    if (!open.length) return;
+    let changed = false;
+    for (const bot of bots) {
+      if (Math.random() > 0.12) continue; // most ticks, a bot is busy elsewhere
+      const done = new Set(sql.answersFor.all(bot.id).map((a) => a.question_id));
+      const left = open.filter((q) => !done.has(q.id));
+      if (!left.length) continue;
+      const q = left[Math.floor(Math.random() * left.length)];
+      const right = Math.random() < bot.skill;
+      const wrong = [...q.options.keys()].filter((i) => i !== q.answer);
+      const choice = right ? q.answer : wrong[Math.floor(Math.random() * wrong.length)];
+      const openedAt = now - (6000 + Math.floor(Math.random() * 45000));
+      sql.open.run(bot.id, q.id, openedAt);
+      try {
+        sql.insertAnswer.run(bot.id, q.id, choice, right ? 1 : 0, openedAt, now, now - openedAt, now - unlockAt(q));
+        changed = true;
+      } catch (e) {}
+    }
+    if (changed) broadcastSoon();
+  }, TICK_MS);
+  console.log(`Demo players on: ${bots.length} made-up players will answer as questions drop`);
+}
+
 // ---------- admin ----------
 
 function adminOnly(req, res, next) {
@@ -347,7 +404,7 @@ app.get('/api/admin/players', adminOnly, (req, res) => {
     totalSeconds: Math.round(r.total_ms / 100) / 10,
     joinedAt: new Date(r.created_at).toISOString(),
   }));
-  res.json({ rows, schedule: { start: schedule.start, end: schedule.end, every: schedule.every, test: schedule.test } });
+  res.json({ rows, schedule: { start: schedule.start, lastDrop: schedule.lastDrop, end: schedule.end, every: schedule.every, test: schedule.test } });
 });
 
 app.get('/api/admin/answers.csv', adminOnly, (req, res) => {
@@ -386,5 +443,5 @@ app.listen(PORT, () => {
   console.log(`Trivia running on port ${PORT}`);
   console.log(schedule.test
     ? `Test mode: a new pair every ${schedule.every / 60000} min, closes ${fmt(schedule.end)}`
-    : `First drop ${fmt(schedule.start)}, closes ${fmt(schedule.end)} (Ottawa time)`);
+    : `First drop ${fmt(schedule.start)}, last drop ${fmt(schedule.lastDrop)}, closes ${fmt(schedule.end)} (Ottawa time)`);
 });

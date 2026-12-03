@@ -50,12 +50,17 @@ async function showJoin() {
   const testNote = config && config.test
     ? '<p class="fine">This is a test run. Scores and players from it get wiped before the real game.</p>'
     : '';
-  const firstDrop = config ? formatTime(config.start) : 'noon';
+  let schedule = 'Two new questions drop every hour, and the most right answers takes the top spot.';
+  if (config) {
+    const lastDrop = config.lastDrop;
+    schedule = `Two new questions drop ${formatEvery(config.every)} from <strong>${formatTime(config.start)}</strong> to ${formatTime(lastDrop)}. ` +
+      `You have until <strong>${formatTime(config.end)} ${formatDay(config.end)}</strong> to answer them all. Most right answers takes the top spot.`;
+  }
 
   app.innerHTML = `
     <section class="join">
       <h2>Holiday trivia, staff edition</h2>
-      <p class="lede">Two new questions drop every ${config && config.test ? `${Math.round(config.every / 60000)} minutes` : 'hour'} from <strong>${firstDrop}</strong>. Most right answers by the end of the night takes the top spot.</p>
+      <p class="lede">${schedule}</p>
       <form id="join-form" novalidate>
         <div class="field" id="f-emp">
           <label for="employeeNo">Employee number</label>
@@ -166,7 +171,7 @@ function renderList() {
       : `<div class="ticket locked"><div class="body">
            <span class="what">That's all ${s.total}. Answers lock in</span>
            <span class="clock" data-until="${s.end}">${formatClock(s.end - now())}</span>
-           <span class="when">at ${formatTime(s.end)}</span></div></div>`;
+           <span class="when">at ${formatTime(s.end)} ${formatDay(s.end)}</span></div></div>`;
 
   const items = [...s.questions].reverse().map((q) => {
     const answered = q.status === 'right' || q.status === 'wrong';

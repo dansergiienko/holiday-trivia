@@ -1,6 +1,6 @@
 # Rock Around the Tree
 
-Holiday trivia for the Hard Rock Ottawa crew. 24 questions, two drop every hour, live leaderboard.
+Holiday trivia for the Hard Rock Ottawa crew. 24 questions, two drop every hour, answers stay open for 24 hours after the last drop, live leaderboard.
 
 ## What's in here
 
@@ -30,6 +30,8 @@ Open http://localhost:3000. Without `EVENT_START` it runs in test mode: the firs
 | --- | --- | --- |
 | `EVENT_START` | When the first pair drops. Leave it out for test mode | `2026-12-19T12:00:00-05:00` |
 | `DROP_EVERY_MINUTES` | Gap between drops in the real game (default 60) | `60` |
+| `CLOSE_AFTER_LAST_MINUTES` | How long answers stay open after the last pair drops (default 1440, so 24 hours) | `1440` |
+| `DEMO_BOTS` | Set to `1` to add 14 made-up players who answer as questions drop. Demos only | `1` |
 | `TEST_DROP_MINUTES` | Gap between drops in test mode (default 10) | `2` |
 | `ADMIN_KEY` | Password for `/admin`. Without it the admin page is off | a long random phrase |
 | `DATA_DIR` | Where the database file lives (default `./data`) | `/data` |
@@ -65,7 +67,7 @@ Point `DATA_DIR` at a new folder on the volume, like `/data/live`. The app start
 - Open `/leaderboard` on a TV. It updates live and scales up on big screens.
 - Players who switch phones can get back in with the same employee number and nickname.
 - If a bad nickname slips through, remove that player in `/admin`.
-- After midnight, `/admin` has the full ranking with times and a CSV of every answer.
+- The game closes 24 hours after the last pair drops. Then `/admin` has the full ranking with times and a CSV of every answer.
 
 ## How ranking works
 
