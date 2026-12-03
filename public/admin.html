@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Admin · Rock Around the Tree</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="admin" style="padding-bottom:40px">
+  <div class="wrap" style="max-width:900px">
+    <header class="top"><h1 class="title"><a href="/">Rock Around<br>the Tree</a></h1></header>
+    <div class="lights" aria-hidden="true"></div>
+
+    <form id="key-form" class="field">
+      <label for="key">Admin key</label>
+      <input id="key" type="password" autocomplete="current-password">
+      <p class="help">The ADMIN_KEY you set on the server.</p>
+      <button class="btn" type="submit" style="margin-top:12px">Show players</button>
+    </form>
+
+    <section id="panel" hidden>
+      <p class="lede" id="sched"></p>
+      <button class="btn quiet" id="csv" type="button">Download every answer (CSV)</button>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>#</th><th>Nickname</th><th>Emp no.</th><th>Right</th><th>Answered</th><th>Time on right answers</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p class="fine">Rank order matches the public leaderboard. Ties on right answers go to the lower time.</p>
+    </section>
+  </div>
+  <script src="/shared.js"></script>
+  <script>
+    const form = document.getElementById('key-form');
+    let key = sessionStorage.getItem('trivia-admin') || '';
+
+    async function load() {
+      const res = await fetch('/api/admin/players', { headers: { 'x-admin-key': key } });
+      const data = await res.json();
+      if (!res.ok) { toast(data.error); return; }
+      sessionStorage.setItem('trivia-admin', key);
+      form.hidden = true;
+      document.getElementById('panel').hidden = false;
+      const s = data.schedule;
+      document.getElementById('sched').textContent =
+        `${s.test ? 'Test mode. ' : ''}First drop ${new Date(s.start).toLocaleString()}, closes ${new Date(s.end).toLocaleString()}. ${data.rows.length} players.`;
+      document.getElementById('rows').innerHTML = data.rows.map((r) => `
+        <tr><td>${r.position}</td><td>${escapeHtml(r.nickname)}</td><td>${escapeHtml(r.employeeNo)}</td>
+        <td>${r.correct}</td><td>${r.answered}</td><td>${r.correctSeconds}s</td>
+        <td><button data-id="${r.id}" data-name="${escapeHtml(r.nickname)}">Remove</button></td></tr>`).join('');
+    }
+
+    form.addEventListener('submit', (e) => { e.preventDefault(); key = document.getElementById('key').value; load(); });
+
+    document.getElementById('rows').addEventListener('click', async (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (!confirm(`Remove ${b.dataset.name} and all their answers? They can join again with a new nickname.`)) return;
+      await fetch(`/api/admin/players/${b.dataset.id}`, { method: 'DELETE', headers: { 'x-admin-key': key } });
+      toast(`Removed ${b.dataset.name}.`);
+      load();
+    });
+
+    document.getElementById('csv').addEventListener('click', async () => {
+      const res = await fetch('/api/admin/answers.csv', { headers: { 'x-admin-key': key } });
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'trivia-answers.csv';
+      a.click();
+    });
+
+    if (key) load();
+  </script>
+</body>
+</html>

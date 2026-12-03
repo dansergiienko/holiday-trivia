@@ -1,0 +1,17 @@
+{
+  "name": "holiday-trivia",
+  "version": "1.0.0",
+  "description": "Holiday trivia for the Hard Rock Ottawa crew",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "obscenity": "^0.4.6"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  }
+}
