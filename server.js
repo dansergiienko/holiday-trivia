@@ -250,6 +250,8 @@ app.get('/api/questions/:id', auth, (req, res) => {
     id: q.id,
     number: QUESTIONS.indexOf(q) + 1,
     text: q.text,
+    art: q.art ? `/art/${q.art}` : null,
+    alt: q.alt || '',
     options: order.map((i) => ({ id: i, text: q.options[i] })),
     yourChoice: answer ? answer.choice : null,
     result: answer ? (answer.is_correct ? 'right' : 'wrong') : null,

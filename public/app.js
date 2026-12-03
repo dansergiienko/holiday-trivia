@@ -272,10 +272,10 @@ function renderQuestion(q, fresh) {
 
   app.innerHTML = `
     ${backLink()}
-    <article class="card">
-      <p class="count">Question ${q.number} of ${total}</p>
+    <article class="card${q.art ? ' has-art' : ''}">
+      ${q.art ? `<img class="art" src="${q.art}" alt="${escapeHtml(q.alt)}" width="320" height="180">` : ''}
+      <div class="count-row"><p class="count">Question ${q.number} of ${total}</p>${stamp}</div>
       <h2 id="qtext">${escapeHtml(q.text)}</h2>
-      ${stamp}
     </article>
     <ul class="options" role="radiogroup" aria-labelledby="qtext">${options}</ul>
     ${footer}`;

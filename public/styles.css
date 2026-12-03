@@ -220,7 +220,7 @@ a { color: inherit; }
   transition: transform .08s ease, box-shadow .08s ease;
 }
 .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ember-deep); }
-.btn[disabled] { opacity: .5; cursor: default; }
+.btn[disabled] { background: #4a4535; color: #a59a7d; box-shadow: none; cursor: default; }
 .btn.quiet {
   background: transparent;
   color: var(--snow);
@@ -359,6 +359,13 @@ a { color: inherit; }
   padding: 22px 20px 24px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
 }
+.card .art {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  margin: -6px auto 12px;
+}
 .card .count { color: var(--ink-soft); font-weight: 600; margin: 0 0 10px; }
 .card h2 {
   margin: 0;
@@ -368,8 +375,17 @@ a { color: inherit; }
   line-height: 1.25;
   text-wrap: pretty;
 }
-.card .stamp { top: 18px; right: 16px; transform: rotate(-9deg); font-size: 22px; }
-.card .stamp.wrong { transform: rotate(7deg); }
+.count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  margin: 0 0 8px;
+}
+.count-row .count { margin: 0; }
+.card .stamp { position: static; transform: rotate(-7deg); font-size: 20px; }
+.card .stamp.wrong { transform: rotate(6deg); }
 @media (prefers-reduced-motion: no-preference) {
   .card .stamp.fresh { animation: thump .35s cubic-bezier(.2, 1.6, .4, 1) both; }
 }
@@ -409,12 +425,7 @@ a { color: inherit; }
 .option.is-answer { opacity: 1; border-color: #6fbf82; }
 .option .note { margin-left: auto; font-size: 14px; font-weight: 500; color: var(--frost); }
 
-.sticky {
-  position: sticky;
-  bottom: calc(var(--nav-h) + var(--safe-b) + 12px);
-  margin-top: 18px;
-  z-index: 2;
-}
+.sticky { margin-top: 18px; }
 .after { margin-top: 18px; display: grid; gap: 10px; }
 .result-line { color: var(--frost); margin: 16px 0 0; }
 

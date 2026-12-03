@@ -7,7 +7,7 @@ Holiday trivia for the Hard Rock Ottawa crew. 24 questions, two drop every hour,
 | File | What it does |
 | --- | --- |
 | `server.js` | The whole backend. Players, drop schedule, answers, timing, live leaderboard, admin |
-| `questions.json` | The 24 questions. `answer` is the position of the right option, counting from 0 |
+| `questions.json` | The 24 questions. `answer` is the position of the right option, counting from 0. `art` (optional) is a picture from `public/art/` shown on the question |
 | `nickname.js` | Nickname rules and the profanity filter (English, French, plus your own words) |
 | `public/` | The pages people see: `index.html` (play), `leaderboard.html`, `admin.html` |
 
