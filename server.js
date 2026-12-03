@@ -7,7 +7,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const express = require('express');
 const { DatabaseSync } = require('node:sqlite');
-const { checkNickname, cleanNickname, nicknameKey } = require('./nickname');
+const { checkNickname, cleanNickname, nicknameKey, checkRealName, cleanRealName, realNameKey } = require('./nickname');
 
 // ---------- settings ----------
 
@@ -58,14 +58,31 @@ function nextDropAt(now = Date.now()) {
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const db = new DatabaseSync(path.join(DATA_DIR, 'trivia.db'));
+
+// Older versions stored employee numbers. If this database is from one of
+// those, set the old tables aside (kept, not deleted) and start fresh.
+const oldCols = db.prepare("SELECT name FROM pragma_table_info('players')").all().map((r) => r.name);
+if (oldCols.includes('employee_no')) {
+  db.exec(`
+    ALTER TABLE answers RENAME TO answers_v1;
+    ALTER TABLE opens RENAME TO opens_v1;
+    ALTER TABLE players RENAME TO players_v1;
+  `);
+  console.log('Found a database from the employee number version. Moved it aside and started fresh.');
+}
+
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS players (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    employee_no   TEXT NOT NULL UNIQUE,
+    real_name     TEXT NOT NULL,          -- only organizers see this
+    name_key      TEXT NOT NULL UNIQUE,   -- real name, folded, for duplicate checks
     nickname      TEXT NOT NULL,
     nickname_key  TEXT NOT NULL UNIQUE,
+    pin_hash      TEXT,                   -- 4 digit PIN for getting back in on another phone
+    pin_fails     INTEGER NOT NULL DEFAULT 0,
+    locked_until  INTEGER NOT NULL DEFAULT 0,
     token_hash    TEXT NOT NULL,
     created_at    INTEGER NOT NULL
   );
@@ -90,11 +107,13 @@ db.exec(`
 
 const sql = {
   playerByToken: db.prepare('SELECT * FROM players WHERE token_hash = ?'),
-  playerByEmployee: db.prepare('SELECT * FROM players WHERE employee_no = ?'),
+  playerByNameKey: db.prepare('SELECT * FROM players WHERE name_key = ?'),
   playerByNickKey: db.prepare('SELECT * FROM players WHERE nickname_key = ?'),
   insertPlayer: db.prepare(
-    'INSERT INTO players (employee_no, nickname, nickname_key, token_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+    'INSERT INTO players (real_name, name_key, nickname, nickname_key, pin_hash, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
   ),
+  setPin: db.prepare('UPDATE players SET pin_hash = ?, pin_fails = 0, locked_until = 0 WHERE id = ?'),
+  pinFailed: db.prepare('UPDATE players SET pin_fails = ?, locked_until = ? WHERE id = ?'),
   setToken: db.prepare('UPDATE players SET token_hash = ? WHERE id = ?'),
   deletePlayer: db.prepare('DELETE FROM players WHERE id = ?'),
   open: db.prepare('INSERT OR IGNORE INTO opens (player_id, question_id, opened_at) VALUES (?, ?, ?)'),
@@ -106,7 +125,7 @@ const sql = {
     INSERT INTO answers (player_id, question_id, choice, is_correct, opened_at, answered_at, answer_ms, since_drop_ms)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
   standings: db.prepare(`
-    SELECT p.id, p.nickname, p.employee_no, p.created_at,
+    SELECT p.id, p.nickname, p.real_name, p.created_at,
            COUNT(a.question_id)                                   AS answered,
            COALESCE(SUM(a.is_correct), 0)                         AS correct,
            COALESCE(SUM(CASE WHEN a.is_correct THEN a.answer_ms END), 0) AS correct_ms,
@@ -121,6 +140,7 @@ const sql = {
 // ---------- helpers ----------
 
 const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const pinHash = (nameKey, pin) => hash(`pin:${nameKey}:${pin}`);
 
 // Same player always sees the same (shuffled) option order for a question.
 function shuffledOrder(playerId, questionId, n) {
@@ -176,24 +196,44 @@ app.get('/api/config', (req, res) => {
 });
 
 app.post('/api/join', (req, res) => {
-  const employeeNo = String(req.body.employeeNo || '').replace(/\s+/g, '');
+  const realName = cleanRealName(req.body.realName);
   const nickname = cleanNickname(req.body.nickname);
+  const pin = String(req.body.pin || '').trim();
 
-  if (!/^\d{3,10}$/.test(employeeNo)) {
-    return res.status(400).json({ field: 'employeeNo', error: 'Enter your employee number using digits only.' });
-  }
+  const nameProblem = checkRealName(realName);
+  if (nameProblem) return res.status(400).json({ field: 'realName', error: nameProblem });
+  if (!/^\d{4}$/.test(pin)) return res.status(400).json({ field: 'pin', error: 'Your PIN needs to be exactly 4 digits.' });
 
-  const existing = sql.playerByEmployee.get(employeeNo);
+  const nameKey = realNameKey(realName);
+  const existing = sql.playerByNameKey.get(nameKey);
+  const issue = (player, returning) => {
+    const token = crypto.randomBytes(24).toString('hex');
+    sql.setToken.run(hash(token), player.id);
+    return res.json({ token, player: { id: player.id, nickname: player.nickname }, returning });
+  };
+
   if (existing) {
-    // Same person on a new phone: same number and same nickname lets them back in.
-    if (nicknameKey(nickname) === existing.nickname_key) {
-      const token = crypto.randomBytes(24).toString('hex');
-      sql.setToken.run(hash(token), existing.id);
-      return res.json({ token, player: { id: existing.id, nickname: existing.nickname }, returning: true });
+    // Same person on another phone or browser: the PIN gets them back in.
+    const now = Date.now();
+    if (existing.locked_until > now) {
+      const mins = Math.ceil((existing.locked_until - now) / 60000);
+      return res.status(429).json({ field: 'pin', error: `Too many wrong PINs. Try again in ${mins} minute${mins === 1 ? '' : 's'}.` });
     }
+    if (!existing.pin_hash) {
+      // The organizer reset this player's PIN, so the next PIN they enter becomes the new one.
+      sql.setPin.run(pinHash(nameKey, pin), existing.id);
+      return issue(existing, true);
+    }
+    if (pinHash(nameKey, pin) === existing.pin_hash) {
+      sql.setPin.run(existing.pin_hash, existing.id); // clears the fail count
+      return issue(existing, true);
+    }
+    const fails = existing.pin_fails + 1;
+    sql.pinFailed.run(fails >= 5 ? 0 : fails, fails >= 5 ? now + 15 * 60000 : 0, existing.id);
     return res.status(409).json({
-      field: 'employeeNo',
-      error: 'That employee number is already playing. Use the same nickname you picked before to get back in.',
+      field: 'realName',
+      error: 'Someone with this name is already playing. If that\'s you, enter the PIN you picked before. ' +
+        'If it\'s a different person, add your department to your name, like "Alex Smith, Slots".',
     });
   }
 
@@ -206,7 +246,7 @@ app.post('/api/join', (req, res) => {
   }
 
   const token = crypto.randomBytes(24).toString('hex');
-  const info = sql.insertPlayer.run(employeeNo, nickname, key, hash(token), Date.now());
+  const info = sql.insertPlayer.run(realName, nameKey, nickname, key, pinHash(nameKey, pin), hash(token), Date.now());
   broadcastSoon();
   res.json({ token, player: { id: Number(info.lastInsertRowid), nickname } });
 });
@@ -330,9 +370,9 @@ if (untilEnd > 0 && untilEnd < 2 ** 31 - 1) setTimeout(broadcastSoon, untilEnd +
 
 // ---------- demo players ----------
 // With DEMO_BOTS=1 the server adds made-up players who answer questions as
-// they drop, so the leaderboard moves during a demo. Their employee numbers
-// start with "demo" so they can never clash with real ones. Never turn this
-// on for the real game.
+// they drop, so the leaderboard moves during a demo. Their real names start
+// with "Demo" so they're easy to spot in the admin page. Never turn
+// this on for the real game.
 
 const BOTS = [
   ['Blackjack Frost', 0.85], ['Slot Claus', 0.8], ['Jingle Jackpot', 0.75],
@@ -344,11 +384,12 @@ const BOTS = [
 
 if (process.env.DEMO_BOTS === '1') {
   const bots = BOTS.map(([nickname, skill], i) => {
-    const employeeNo = `demo${String(i + 1).padStart(2, '0')}`;
-    let p = sql.playerByEmployee.get(employeeNo);
+    const realName = `Demo ${nickname}`;
+    const nameKey = realNameKey(realName);
+    let p = sql.playerByNameKey.get(nameKey);
     if (!p) {
-      sql.insertPlayer.run(employeeNo, nickname, nicknameKey(nickname), hash(crypto.randomBytes(16).toString('hex')), Date.now());
-      p = sql.playerByEmployee.get(employeeNo);
+      sql.insertPlayer.run(realName, nameKey, nickname, nicknameKey(nickname), null, hash(crypto.randomBytes(16).toString('hex')), Date.now());
+      p = sql.playerByNameKey.get(nameKey);
     }
     return { id: p.id, skill };
   });
@@ -397,7 +438,7 @@ app.get('/api/admin/players', adminOnly, (req, res) => {
     position: i + 1,
     id: r.id,
     nickname: r.nickname,
-    employeeNo: r.employee_no,
+    realName: r.real_name,
     answered: r.answered,
     correct: r.correct,
     correctSeconds: Math.round(r.correct_ms / 100) / 10,
@@ -409,16 +450,16 @@ app.get('/api/admin/players', adminOnly, (req, res) => {
 
 app.get('/api/admin/answers.csv', adminOnly, (req, res) => {
   const rows = db.prepare(`
-    SELECT p.employee_no, p.nickname, a.question_id, a.choice, a.is_correct,
+    SELECT p.real_name, p.nickname, a.question_id, a.choice, a.is_correct,
            a.opened_at, a.answered_at, a.answer_ms, a.since_drop_ms
     FROM answers a JOIN players p ON p.id = a.player_id
     ORDER BY p.nickname, a.question_id`).all();
   const esc = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const header = 'employee_no,nickname,question,picked,correct,opened_at,answered_at,answer_seconds,seconds_after_drop';
+  const header = 'real_name,nickname,question,picked,correct,opened_at,answered_at,answer_seconds,seconds_after_drop';
   const lines = rows.map((r) => {
     const q = QUESTIONS.find((x) => x.id === r.question_id);
     return [
-      esc(r.employee_no), esc(r.nickname), r.question_id, esc(q ? q.options[r.choice] : r.choice),
+      esc(r.real_name), esc(r.nickname), r.question_id, esc(q ? q.options[r.choice] : r.choice),
       r.is_correct ? 'yes' : 'no', new Date(r.opened_at).toISOString(), new Date(r.answered_at).toISOString(),
       (r.answer_ms / 1000).toFixed(1), (r.since_drop_ms / 1000).toFixed(1),
     ].join(',');
@@ -426,6 +467,12 @@ app.get('/api/admin/answers.csv', adminOnly, (req, res) => {
   res.set('Content-Type', 'text/csv');
   res.set('Content-Disposition', 'attachment; filename="trivia-answers.csv"');
   res.send([header, ...lines].join('\n'));
+});
+
+// Forgot their PIN: clear it, and the next PIN they enter with their name becomes the new one.
+app.post('/api/admin/players/:id/reset-pin', adminOnly, (req, res) => {
+  sql.setPin.run(null, Number(req.params.id));
+  res.json({ ok: true });
 });
 
 app.delete('/api/admin/players/:id', adminOnly, (req, res) => {

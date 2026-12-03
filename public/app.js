@@ -62,36 +62,42 @@ async function showJoin() {
       <h2>Holiday trivia, staff edition</h2>
       <p class="lede">${schedule}</p>
       <form id="join-form" novalidate>
-        <div class="field" id="f-emp">
-          <label for="employeeNo">Employee number</label>
-          <input id="employeeNo" name="employeeNo" inputmode="numeric" autocomplete="off" pattern="[0-9]*" maxlength="10" required>
-          <p class="help">Keeps it to one entry per person. Nobody else sees it.</p>
+        <div class="field" id="f-name">
+          <label for="realName">Your full name</label>
+          <input id="realName" name="realName" autocomplete="name" autocapitalize="words" maxlength="50" required>
+          <p class="help">Only the organizers see this, so we know who won. It never shows on the leaderboard.</p>
         </div>
         <div class="field" id="f-nick">
           <label for="nickname">Nickname</label>
           <input id="nickname" name="nickname" autocomplete="nickname" maxlength="18" required>
           <p class="help">This is what shows on the leaderboard.</p>
         </div>
+        <div class="field" id="f-pin">
+          <label for="pin">4 digit PIN</label>
+          <input id="pin" name="pin" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" required>
+          <p class="help">Pick any 4 digits and remember them. You'll need them to play on another phone or browser.</p>
+        </div>
         <button class="btn" type="submit">Join the game</button>
       </form>
       ${testNote}
-      <p class="fine">On a new phone? Enter the same number and nickname to pick up where you left off.</p>
+      <p class="fine">Switching phones? Enter the same name and PIN to pick up where you left off.</p>
     </section>`;
 
   const form = document.getElementById('join-form');
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     clearErrors();
-    const employeeNo = form.employeeNo.value.trim();
+    const realName = form.realName.value.trim();
     const nickname = form.nickname.value.trim();
-    if (!/^\d{3,10}$/.test(employeeNo)) return fieldError('f-emp', 'Enter your employee number using digits only.');
-    if (nickname.length < 2) return fieldError('f-nick', 'Pick a nickname with at least 2 characters.');
+    const pin = form.pin.value.trim();
+    if (realName.split(/\s+/).length < 2) return fieldError('f-name', 'Enter your first and last name.');
+    if (!/^\d{4}$/.test(pin)) return fieldError('f-pin', 'Your PIN needs to be exactly 4 digits.');
 
     const btn = form.querySelector('button');
     btn.disabled = true;
     btn.textContent = 'Joining…';
     try {
-      const data = await api('/api/join', { method: 'POST', body: JSON.stringify({ employeeNo, nickname }) });
+      const data = await api('/api/join', { method: 'POST', body: JSON.stringify({ realName, nickname, pin }) });
       token = data.token;
       try {
         localStorage.setItem(TOKEN_KEY, token);
@@ -101,8 +107,8 @@ async function showJoin() {
       location.hash = '';
       route();
     } catch (err) {
-      const field = err.data && err.data.field === 'nickname' ? 'f-nick' : 'f-emp';
-      fieldError(err.data && err.data.field ? field : 'f-nick', err.message);
+      const fields = { realName: 'f-name', nickname: 'f-nick', pin: 'f-pin' };
+      fieldError((err.data && fields[err.data.field]) || 'f-name', err.message);
       btn.disabled = false;
       btn.textContent = 'Join the game';
     }

@@ -65,7 +65,9 @@ Point `DATA_DIR` at a new folder on the volume, like `/data/live`. The app start
 
 - Put the link in a QR code on the break room screens and the schedule board.
 - Open `/leaderboard` on a TV. It updates live and scales up on big screens.
-- Players who switch phones can get back in with the same employee number and nickname.
+- Players join with their real name (only you see it, in `/admin`), a nickname for the leaderboard, and a 4 digit PIN. Switching phones, they enter the same name and PIN.
+- Someone forgot their PIN? Press Reset PIN next to them in `/admin`. The next PIN they enter with their name becomes the new one.
+- Two people with the same name? The second one gets asked to add their department, like "Alex Smith, Slots".
 - If a bad nickname slips through, remove that player in `/admin`.
 - The game closes 24 hours after the last pair drops. Then `/admin` has the full ranking with times and a CSV of every answer.
 

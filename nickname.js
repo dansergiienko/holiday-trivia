@@ -65,9 +65,6 @@ function checkNickname(raw) {
     return 'Use letters, numbers, spaces, dots, dashes or apostrophes only.';
   }
   if (!/\p{L}/u.test(name)) return 'Your nickname needs at least one letter.';
-  if ((name.match(/\d/g) || []).length >= 4) {
-    return "Leave numbers like your employee number out of your nickname.";
-  }
 
   const folded = fold(name);
   const variants = new Set([
@@ -92,4 +89,27 @@ function nicknameKey(raw) {
   return fold(cleanNickname(raw)).replace(/[^a-z0-9\p{L}]/gu, '');
 }
 
-module.exports = { checkNickname, cleanNickname, nicknameKey };
+// ---------- real names ----------
+// Real names are only shown to organizers, so they skip the profanity check
+// (plenty of real surnames would trip it). They do need to look like a name.
+
+function cleanRealName(raw) {
+  return String(raw || '').replace(/\s+/g, ' ').trim();
+}
+
+function checkRealName(raw) {
+  const name = cleanRealName(raw);
+  if (!name) return 'Enter your first and last name.';
+  if (name.length > 50) return 'Keep your name to 50 characters or less.';
+  if (!/^[\p{L} .,'’()-]+$/u.test(name)) return 'Use letters only in your name.';
+  const words = name.split(/[\s,]+/).filter((w) => /\p{L}/u.test(w));
+  if (words.length < 2) return 'Enter your first and last name, so we know who to give prizes to.';
+  return null;
+}
+
+// "Alex  Smith", "alex smith" and "Álex Smith" all count as the same person.
+function realNameKey(raw) {
+  return fold(cleanRealName(raw)).replace(/[^\p{L}]+/gu, ' ').trim();
+}
+
+module.exports = { checkNickname, cleanNickname, nicknameKey, checkRealName, cleanRealName, realNameKey };
