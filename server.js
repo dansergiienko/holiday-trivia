@@ -57,19 +57,53 @@ function nextDropAt(now = Date.now()) {
 // ---------- database ----------
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const db = new DatabaseSync(path.join(DATA_DIR, 'trivia.db'));
 
-// Older versions stored employee numbers. If this database is from one of
-// those, set the old tables aside (kept, not deleted) and start fresh.
-const oldCols = db.prepare("SELECT name FROM pragma_table_info('players')").all().map((r) => r.name);
-if (oldCols.includes('employee_no')) {
-  db.exec(`
-    ALTER TABLE answers RENAME TO answers_v1;
-    ALTER TABLE opens RENAME TO opens_v1;
-    ALTER TABLE players RENAME TO players_v1;
-  `);
-  console.log('Found a database from the employee number version. Moved it aside and started fresh.');
+// Earlier versions asked for employee numbers. Wipe every trace of them on
+// startup: any database from that version is deleted outright, and tables a
+// later version set aside are dropped, then the file is compacted so the
+// deleted rows don't linger on disk. Checks DATA_DIR and the Railway volume.
+function purgeEmployeeNumbers() {
+  const roots = [...new Set([DATA_DIR, process.env.RAILWAY_VOLUME_MOUNT_PATH].filter(Boolean))];
+  const files = new Set();
+  for (const root of roots) {
+    const walk = (dir, depth) => {
+      let entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+      for (const e of entries) {
+        const full = path.join(dir, e.name);
+        if (e.isFile() && e.name === 'trivia.db') files.add(full);
+        else if (e.isDirectory() && depth < 2) walk(full, depth + 1);
+      }
+    };
+    walk(root, 0);
+  }
+  for (const file of files) {
+    let tmp;
+    try {
+      tmp = new DatabaseSync(file);
+      const cols = tmp.prepare("SELECT name FROM pragma_table_info('players')").all().map((r) => r.name);
+      if (cols.includes('employee_no')) {
+        tmp.close(); tmp = null;
+        for (const f of [file, `${file}-wal`, `${file}-shm`]) fs.rmSync(f, { force: true });
+        console.log(`Deleted an old database with employee numbers: ${file}`);
+        continue;
+      }
+      const old = tmp.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%\\_v1' ESCAPE '\\'").all();
+      if (old.length) {
+        for (const t of old) tmp.exec(`DROP TABLE IF EXISTS "${t.name}"`);
+        tmp.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM;');
+        console.log(`Removed old employee number tables from ${file}`);
+      }
+    } catch (e) {
+      console.error(`Could not check ${file}: ${e.message}`);
+    } finally {
+      if (tmp) tmp.close();
+    }
+  }
 }
+purgeEmployeeNumbers();
+
+const db = new DatabaseSync(path.join(DATA_DIR, 'trivia.db'));
 
 db.exec(`
   PRAGMA journal_mode = WAL;
