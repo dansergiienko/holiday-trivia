@@ -4,6 +4,7 @@ const app = document.getElementById('app');
 const tabs = document.getElementById('tabs');
 const TOKEN_KEY = 'trivia-token';
 const PLAYER_KEY = 'trivia-player';
+const PIN_NOTE_KEY = 'trivia-pin-note'; // shown once after joining, then forgotten
 
 let token = null;
 try { token = localStorage.getItem(TOKEN_KEY); } catch (e) {}
@@ -35,7 +36,7 @@ async function api(path, options = {}) {
 
 function signOut() {
   token = null;
-  try { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(PLAYER_KEY); } catch (e) {}
+  try { [TOKEN_KEY, PLAYER_KEY, PIN_NOTE_KEY].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
   route();
 }
 
@@ -75,7 +76,7 @@ async function showJoin() {
         <div class="field" id="f-pin">
           <label for="pin">4 digit PIN</label>
           <input id="pin" name="pin" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4" required>
-          <p class="help">Pick any 4 digits and remember them. You'll need them to play on another phone or browser.</p>
+          <p class="help">Make one up, like a locker code, and remember it. You'll need it with your name if you play on another phone or browser.</p>
         </div>
         <button class="btn" type="submit">Join the game</button>
       </form>
@@ -104,6 +105,7 @@ async function showJoin() {
         localStorage.setItem(PLAYER_KEY, JSON.stringify(data.player));
       } catch (err) {}
       if (data.returning) toast(`Welcome back, ${data.player.nickname}.`);
+      else { try { localStorage.setItem(PIN_NOTE_KEY, pin); } catch (err) {} }
       location.hash = '';
       route();
     } catch (err) {
@@ -193,9 +195,29 @@ function renderList() {
       </a>`;
   }).join('');
 
+  let pinNote = '';
+  try {
+    const pin = localStorage.getItem(PIN_NOTE_KEY);
+    if (pin && /^\d{4}$/.test(pin)) {
+      pinNote = `<div class="pin-note" role="status">
+          <p>Your PIN is</p>
+          <p class="pin-digits">${pin}</p>
+          <p>Remember it. If you switch phones or browsers, your name and this PIN get you back in.</p>
+          <button class="btn quiet" type="button" id="pin-ok">Got it</button>
+        </div>`;
+    }
+  } catch (e) {}
+
   app.innerHTML = `
+    ${pinNote}
     <p class="hello">${hello}</p>
     <div class="tickets">${waiting}${items}</div>`;
+
+  const ok = document.getElementById('pin-ok');
+  if (ok) ok.addEventListener('click', () => {
+    try { localStorage.removeItem(PIN_NOTE_KEY); } catch (e) {}
+    ok.closest('.pin-note').remove();
+  });
 }
 
 function startTimers() {
