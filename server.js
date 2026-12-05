@@ -428,6 +428,32 @@ if (process.env.DEMO_BOTS === '1') {
     return { id: p.id, skill };
   });
 
+  // Catch up on startup: when questions are already open (a demo that starts
+  // with everything unlocked), each demo player who hasn't played yet gets a
+  // random share of them answered, so the leaderboard isn't empty.
+  (() => {
+    const now = Date.now();
+    const open = QUESTIONS.filter((q) => isUnlocked(q, now));
+    if (!open.length || isClosed(now)) return;
+    for (const bot of bots) {
+      if (sql.answersFor.all(bot.id).length) continue;
+      const share = 0.3 + Math.random() * 0.5;
+      const picks = [...open].sort(() => Math.random() - 0.5).slice(0, Math.max(1, Math.round(open.length * share)));
+      for (const q of picks) {
+        const dropped = unlockAt(q);
+        const answeredAt = dropped + Math.floor(Math.random() * Math.max(60000, now - dropped));
+        const openedAt = Math.max(dropped, answeredAt - (6000 + Math.floor(Math.random() * 45000)));
+        const right = Math.random() < bot.skill;
+        const wrong = [...q.options.keys()].filter((i) => i !== q.answer);
+        const choice = right ? q.answer : wrong[Math.floor(Math.random() * wrong.length)];
+        sql.open.run(bot.id, q.id, openedAt);
+        try {
+          sql.insertAnswer.run(bot.id, q.id, choice, right ? 1 : 0, openedAt, Math.min(answeredAt, now), Math.min(answeredAt, now) - openedAt, Math.min(answeredAt, now) - dropped);
+        } catch (e) {}
+      }
+    }
+  })();
+
   const TICK_MS = (Number(process.env.DEMO_BOT_TICK_SECONDS) || 20) * 1000;
   setInterval(() => {
     const now = Date.now();
