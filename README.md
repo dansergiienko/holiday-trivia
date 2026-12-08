@@ -61,6 +61,10 @@ If you'd rather have something like `trivia.yourdomain.ca`, add it under Setting
 
 Point `DATA_DIR` at a new folder on the volume, like `/data/live`. The app starts with an empty database there. You can also remove players one by one from `/admin`.
 
+## Before it starts
+
+Until `EVENT_START`, the site shows a countdown and nobody can sign up. It switches to the sign up form on its own when the countdown ends, so you can post the QR codes early.
+
 ## On the day
 
 - Put the link in a QR code on the break room screens and the schedule board.

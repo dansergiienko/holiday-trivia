@@ -230,6 +230,47 @@ a { color: inherit; }
 
 .fine { color: var(--frost); font-size: 14px; margin-top: 18px; }
 
+/* ---------- countdown before the game ---------- */
+
+.prelaunch h2 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 34px;
+  line-height: 1.05;
+  margin: 12px 0 20px;
+}
+.countdown {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 0 0 22px;
+}
+.countdown .unit {
+  background: var(--kraft);
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 14px 4px 10px;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .3);
+}
+.countdown .n {
+  display: block;
+  font-family: var(--display);
+  font-size: 40px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.countdown .w {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+@media (min-width: 480px) {
+  .countdown .n { font-size: 52px; }
+}
+
 /* ---------- question list ---------- */
 
 .pin-note {

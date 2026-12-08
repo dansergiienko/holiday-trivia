@@ -230,6 +230,10 @@ app.get('/api/config', (req, res) => {
 });
 
 app.post('/api/join', (req, res) => {
+  // Nobody can sign up before the first pair drops; the page shows a countdown.
+  if (Date.now() < schedule.start) {
+    return res.status(403).json({ field: 'realName', error: "Trivia hasn't started yet. Come back when the countdown ends." });
+  }
   const realName = cleanRealName(req.body.realName);
   const nickname = cleanNickname(req.body.nickname);
   const pin = String(req.body.pin || '').trim();

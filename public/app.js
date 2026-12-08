@@ -47,6 +47,8 @@ async function showJoin() {
   stopTimers();
   let config = null;
   try { config = await fetch('/api/config').then((r) => r.json()); } catch (e) {}
+  if (config) clockOffset = config.serverNow - Date.now();
+  if (config && now() < config.start) return showCountdown(config);
 
   const testNote = config && config.test
     ? '<p class="fine">This is a test run. Scores and players from it get wiped before the real game.</p>'
@@ -115,6 +117,48 @@ async function showJoin() {
       btn.textContent = 'Join the game';
     }
   });
+}
+
+// ---------- before the game starts ----------
+
+function showCountdown(config) {
+  tabs.hidden = true;
+  stopTimers();
+  const start = new Date(config.start);
+  const startDay = start.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
+  const unit = (n, word) => `<div class="unit"><span class="n" data-u="${word}">${n}</span><span class="w">${word}</span></div>`;
+
+  app.innerHTML = `
+    <section class="prelaunch">
+      <h2>Trivia starts ${startDay} at ${formatTime(config.start)}</h2>
+      <div class="countdown" role="timer" aria-live="off">
+        ${unit('0', 'days')}${unit('00', 'hours')}${unit('00', 'minutes')}${unit('00', 'seconds')}
+      </div>
+      <p class="lede">Two new questions drop ${formatEvery(config.every)} from ${formatTime(config.start)} to ${formatTime(config.lastDrop)},
+        and you have until <strong>${formatTime(config.end)} ${formatDay(config.end)}</strong> to answer them all.
+        Most right answers takes the top spot.</p>
+      <p class="fine">Keep this page handy. Sign up opens the moment the countdown ends.</p>
+    </section>`;
+
+  const set = (u, v) => { const el = app.querySelector(`[data-u="${u}"]`); if (el) el.textContent = v; };
+  const update = () => {
+    const left = config.start - now();
+    if (left <= 0) {
+      stopTimers();
+      location.reload();
+      return;
+    }
+    const s = Math.floor(left / 1000);
+    set('days', String(Math.floor(s / 86400)));
+    set('hours', String(Math.floor((s % 86400) / 3600)).padStart(2, '0'));
+    set('minutes', String(Math.floor((s % 3600) / 60)).padStart(2, '0'));
+    set('seconds', String(s % 60).padStart(2, '0'));
+    const d = Math.floor(s / 86400);
+    const dw = app.querySelector('[data-u="days"] + .w');
+    if (dw) dw.textContent = d === 1 ? 'day' : 'days';
+  };
+  update();
+  tick = setInterval(update, 1000);
 }
 
 function fieldError(id, msg) {
